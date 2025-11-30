@@ -1,0 +1,40 @@
+📱 HOW TO USE FOCUSFLOW AI ON YOUR PHONE
+==========================================
+
+SUPER EASY - NO APP STORE NEEDED!
+
+Step 1: Open the app in your phone's browser
+---------------------------------------------
+- Open the app on your computer first (npm run dev)
+- Look at the URL (something like: http://localhost:5173)
+- On your phone, open Safari (iPhone) or Chrome (Android)
+- Type in your computer's IP address instead of localhost
+  Example: http://192.168.1.100:5173
+  (Ask me if you need help finding your computer's IP address)
+
+Step 2: Add to Home Screen
+---------------------------
+
+FOR IPHONE:
+1. Tap the Share button (square with arrow pointing up)
+2. Scroll down and tap "Add to Home Screen"
+3. Tap "Add"
+4. Done! You now have a FocusFlow AI icon on your home screen
+
+FOR ANDROID:
+1. Tap the three dots menu (⋮) in the top right
+2. Tap "Add to Home screen" or "Install app"
+3. Tap "Add" or "Install"
+4. Done! You now have a FocusFlow AI icon on your home screen
+
+Step 3: Use it like a real app!
+--------------------------------
+- Tap the icon on your home screen
+- It opens full screen like a native app
+- All your tasks are saved automatically
+- Works offline after first load
+
+THAT'S IT! No complicated setup, no app store, no downloads.
+
+Note: Your computer needs to be running the app (npm run dev) for your phone to access it.
+If you want it to work without your computer, you'll need to deploy it online (I can help with that too!)

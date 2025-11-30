@@ -1,0 +1,71 @@
+📱 DEPLOY YOUR APP TO GITHUB (USE ON ANY PHONE!)
+==================================================
+
+Follow these simple steps - I'll guide you through everything!
+
+STEP 1: Push your code to GitHub
+---------------------------------
+1. Go to github.com and create a new repository
+   - Name it: focusflow-ai
+   - Make it Public
+   - Don't add README, .gitignore, or license (you already have them)
+
+2. In your terminal, run these commands ONE BY ONE:
+
+   git init
+   git add .
+   git commit -m "Initial commit"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-USERNAME/focusflow-ai.git
+   git push -u origin main
+
+   (Replace YOUR-USERNAME with your actual GitHub username)
+
+
+STEP 2: Install deployment tool
+--------------------------------
+Run this command in your terminal:
+
+   npm install
+
+
+STEP 3: Update vite.config.ts
+------------------------------
+I've already prepared the file, but you need to:
+1. Open vite.config.ts
+2. Replace YOUR-REPO-NAME with: focusflow-ai
+
+
+STEP 4: Deploy to GitHub Pages
+-------------------------------
+Run this command:
+
+   npm run deploy
+
+This will build your app and publish it online!
+
+
+STEP 5: Enable GitHub Pages
+----------------------------
+1. Go to your GitHub repository
+2. Click "Settings" tab
+3. Click "Pages" in the left sidebar
+4. Under "Source", select "gh-pages" branch
+5. Click "Save"
+6. Wait 1-2 minutes
+
+
+STEP 6: Access on your phone! 🎉
+---------------------------------
+Your app will be live at:
+https://YOUR-USERNAME.github.io/focusflow-ai/
+
+Open this URL on your phone and add it to your home screen!
+
+
+NEED HELP?
+----------
+If you get stuck, just tell me which step and I'll help you!
+
+The app will work on ANY phone, ANYWHERE, with internet connection.
+All your data is saved in your phone's browser - completely private!

@@ -1,0 +1,132 @@
+╔═══════════════════════════════════════════════════════════════╗
+║                    FOCUSFLOW AI - SIMPLE GUIDE                ║
+║                   NO INSTALLATION REQUIRED!                   ║
+╚═══════════════════════════════════════════════════════════════╝
+
+HOW TO START THE APP:
+=====================
+
+1. Find the file called "FocusFlowAI.html" in this folder
+
+2. Double-click on it
+
+3. It will open in your web browser (Chrome, Firefox, Edge, etc.)
+
+4. That's it! The app is now running! 🎉
+
+
+WHAT YOU CAN DO:
+================
+
+📊 DASHBOARD
+   - See all your tasks at a glance
+   - View completion statistics
+   - Track your streak
+
+✓ TASKS
+   - View all your tasks
+   - Mark tasks as complete
+   - Delete tasks you don't need
+
+📅 SCHEDULE
+   - Generate a smart schedule for your tasks
+   - Choose: Today, This Week, or This Month
+   - See time blocks with automatic breaks
+
+💡 AI INSIGHTS
+   - Get personalized productivity tips
+   - See motivational messages
+   - Receive smart recommendations
+
+⚙️ SETTINGS
+   - Set your available daily time
+   - Configure your working hours
+   - Set your peak focus hours (when you work best)
+   - Adjust Pomodoro timer settings
+
+
+HOW TO ADD A TASK:
+==================
+
+1. Click the blue "+" button in the bottom-right corner
+
+2. Fill in the form:
+   - Task Title (required) - What you need to do
+   - Type - Work, Study, or Project
+   - Estimated Time - How long it will take
+   - Description - Extra details (optional)
+   - Deadline - When it's due (optional)
+   - Priority - How important it is
+   - Difficulty - How hard it is
+
+3. Click "Add Task"
+
+
+HOW TO GENERATE A SCHEDULE:
+============================
+
+1. Add some tasks first (using the + button)
+
+2. Go to Settings and configure your preferences:
+   - How many hours you can work per day
+   - What time you start and end work
+   - When you focus best (peak hours)
+
+3. Go to Schedule
+
+4. Choose how far ahead to plan (Today, Week, or Month)
+
+5. Click "Generate Schedule"
+
+6. The AI will create an optimized plan with:
+   - Tasks scheduled at the best times
+   - Automatic breaks (Pomodoro style)
+   - Hard tasks during your peak focus hours
+
+
+FEATURES:
+=========
+
+✓ All your data is saved automatically in your browser
+✓ Works offline (no internet needed after first load)
+✓ No account or login required
+✓ Completely private - data stays on your computer
+✓ Smart scheduling based on priorities and deadlines
+✓ Automatic break reminders
+✓ Progress tracking and statistics
+
+
+TIPS FOR BEST RESULTS:
+======================
+
+1. Be realistic with time estimates
+2. Set deadlines for important tasks
+3. Mark difficult tasks as "hard" so they're scheduled during peak hours
+4. Take the breaks! They help you stay productive
+5. Check AI Insights regularly for tips
+6. Update your settings if your schedule changes
+
+
+TROUBLESHOOTING:
+================
+
+Problem: The page looks broken or doesn't work
+Solution: Make sure you have internet connection the FIRST time you open it
+         (it needs to download the styling). After that, it works offline.
+
+Problem: My tasks disappeared
+Solution: Don't clear your browser data/cookies. Your tasks are saved there.
+         To backup, you can bookmark the page.
+
+Problem: The schedule doesn't generate
+Solution: Make sure you have at least one pending task added first.
+
+
+THAT'S ALL YOU NEED TO KNOW!
+=============================
+
+Just double-click "FocusFlowAI.html" and start planning your tasks!
+
+No installation, no setup, no complicated steps.
+
+Enjoy your productivity boost! 🚀

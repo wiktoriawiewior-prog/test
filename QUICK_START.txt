@@ -1,0 +1,30 @@
+FOCUSFLOW AI - QUICK START GUIDE
+=================================
+
+FIRST TIME SETUP:
+-----------------
+1. Install Node.js from: https://nodejs.org/ (download the LTS version)
+2. Restart your computer
+3. Open Command Prompt (search "cmd" in Windows)
+4. Navigate to this folder:
+   cd [drag and drop this folder here]
+5. Install dependencies:
+   npm install
+6. Start the app:
+   npm run dev
+7. Open browser to: http://localhost:5173/
+
+RUNNING THE APP LATER:
+----------------------
+1. Open Command Prompt
+2. cd [path to this folder]
+3. npm run dev
+4. Open browser to: http://localhost:5173/
+
+TO STOP THE APP:
+----------------
+Press Ctrl+C in Command Prompt, then type Y and press Enter
+
+THAT'S IT!
+----------
+See GETTING_STARTED.md for detailed instructions with screenshots and troubleshooting.

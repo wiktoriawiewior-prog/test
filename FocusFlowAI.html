@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FocusFlow AI - Smart Task Planning</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .hidden { display: none !important; }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script>
+        // State Management
+        const state = {
+            tasks: JSON.parse(localStorage.getItem('focusflow-tasks') || '[]'),
+            preferences: JSON.parse(localStorage.getItem('focusflow-preferences') || JSON.stringify({
+                dailyAvailableMinutes: 480,
+                peakFocusHours: [{ start: '09:00', end: '12:00' }],
+                workingHours: { start: '08:00', end: '18:00' },
+                pomodoroLength: 25,
+                shortBreakLength: 5,
+                longBreakLength: 15
+            })),
+            schedules: [],
+            currentView: 'dashboard',
+            stats: JSON.parse(localStorage.getItem('focusflow-stats') || JSON.stringify({
+                totalTasksCompleted: 0,
+                currentStreak: 0,
+                averageCompletionRate: 0
+            }))
+        };
+
+        function saveState() {
+            localStorage.setItem('focusflow-tasks', JSON.stringify(state.tasks));
+            localStorage.setItem('focusflow-preferences', JSON.stringify(state.preferences));
+            localStorage.setItem('focusflow-stats', JSON.stringify(state.stats));
+        }
+
+        function addTask(task) {
+            state.tasks.push({ ...task, id: Date.now().toString(), createdAt: new Date().toISOString(), status: 'pending', subtasks: [] });
+            saveState();
+            render();
+        }
+
+        function completeTask(id) {
+            const task = state.tasks.find(t => t.id === id);
+            if (task && task.status !== 'completed') {
+                task.status = 'completed';
+                task.completedAt = new Date().toISOString();
+                state.stats.totalTasksCompleted++;
+                saveState();
+                render();
+            }
+        }
+
+        function deleteTask(id) {
+            state.tasks = state.tasks.filter(t => t.id !== id);
+            saveState();
+            render();
+        }
+
+        // Scheduler Algorithm
+        function generateSchedule(days) {
+            const schedules = [];
+            const pendingTasks = state.tasks
+                .filter(t => t.status !== 'completed')
+                .sort((a, b) => {
+                    const urgencyA = calculateUrgency(a);
+                    const urgencyB = calculateUrgency(b);
+                    if (urgencyA !== urgencyB) return urgencyB - urgencyA;
+                    
+                    const priorityWeight = { urgent: 4, high: 3, medium: 2, low: 1 };
+                    const difficultyWeight = { hard: 3, medium: 2, easy: 1 };
+                    const scoreA = priorityWeight[a.priority] + difficultyWeight[a.difficulty];
+                    const scoreB = priorityWeight[b.priority] + difficultyWeight[b.difficulty];
+                    return scoreB - scoreA;
+                });
+
+            // Create a working copy with remaining time tracking
+            let taskQueue = pendingTasks.map(t => ({ 
+                ...t, 
+                remainingMinutes: t.estimatedMinutes 
+            }));
+            const startDate = new Date();
+
+            for (let i = 0; i < days; i++) {
+                const date = new Date(startDate);
+                date.setDate(date.getDate() + i);
+                const scheduledTasks = [];
+                let currentTime = parseTime(state.preferences.workingHours.start);
+                const endTime = parseTime(state.preferences.workingHours.end);
+                let dailyMinutes = 0;
+                let pomodoroCount = 0;
+
+                while (taskQueue.length > 0 && currentTime < endTime && dailyMinutes < state.preferences.dailyAvailableMinutes) {
+                    const task = taskQueue[0];
+                    const isPeakHour = isInPeakHours(formatTime(currentTime));
+                    
+                    // Try to schedule hard tasks during peak hours
+                    if (task.difficulty === 'hard' && !isPeakHour && taskQueue.length > 1) {
+                        const easierTask = taskQueue.find(t => t.difficulty !== 'hard');
+                        if (easierTask) {
+                            // Move easier task to front temporarily
+                            const easierIndex = taskQueue.indexOf(easierTask);
+                            taskQueue.splice(easierIndex, 1);
+                            taskQueue.unshift(easierTask);
+                            continue;
+                        }
+                    }
+
+                    const availableTime = Math.min(
+                        task.remainingMinutes,
+                        state.preferences.dailyAvailableMinutes - dailyMinutes,
+                        endTime - currentTime
+                    );
+
+                    if (availableTime < 15) {
+                        // Not enough time for this task today, try next task
+                        if (taskQueue.length > 1) {
+                            taskQueue.push(taskQueue.shift());
+                            continue;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    const sessionMinutes = Math.min(availableTime, state.preferences.pomodoroLength);
+                    const sessionEnd = currentTime + sessionMinutes;
+
+                    scheduledTasks.push({
+                        taskId: task.id,
+                        taskTitle: task.title,
+                        taskType: task.type,
+                        taskPriority: task.priority,
+                        startTime: formatTime(currentTime),
+                        endTime: formatTime(sessionEnd),
+                        isBreak: false
+                    });
+
+                    dailyMinutes += sessionMinutes;
+                    currentTime = sessionEnd;
+                    pomodoroCount++;
+
+                    // Update remaining time
+                    task.remainingMinutes -= sessionMinutes;
+                    if (task.remainingMinutes <= 0) {
+                        taskQueue.shift(); // Remove completed task
+                    }
+
+                    // Add break if there's time and we haven't exceeded daily limit
+                    if (dailyMinutes < state.preferences.dailyAvailableMinutes) {
+                        const breakLength = pomodoroCount % 4 === 0 ? state.preferences.longBreakLength : state.preferences.shortBreakLength;
+                        const breakEnd = currentTime + breakLength;
+                        
+                        if (breakEnd <= endTime) {
+                            scheduledTasks.push({
+                                taskId: `break-${i}-${pomodoroCount}`,
+                                taskTitle: pomodoroCount % 4 === 0 ? 'Long Break' : 'Short Break',
+                                startTime: formatTime(currentTime),
+                                endTime: formatTime(breakEnd),
+                                isBreak: true,
+                                breakType: pomodoroCount % 4 === 0 ? 'long' : 'short'
+                            });
+                            currentTime = breakEnd;
+                        }
+                    }
+                }
+
+                schedules.push({ date: date.toISOString(), scheduledTasks, totalMinutes: dailyMinutes });
+            }
+
+            state.schedules = schedules;
+            render();
+        }
+
+        function calculateUrgency(task) {
+            if (!task.deadline) return 0;
+            const daysUntilDeadline = (new Date(task.deadline) - new Date()) / (24 * 60 * 60 * 1000);
+            if (daysUntilDeadline < 0) return 100;
+            if (daysUntilDeadline < 1) return 90;
+            if (daysUntilDeadline < 3) return 70;
+            if (daysUntilDeadline < 7) return 50;
+            return 30;
+        }
+
+        function isInPeakHours(time) {
+            const timeMinutes = parseTime(time);
+            return state.preferences.peakFocusHours.some(peak => {
+                const start = parseTime(peak.start);
+                const end = parseTime(peak.end);
+                return timeMinutes >= start && timeMinutes <= end;
+            });
+        }
+
+        function parseTime(time) {
+            const [hours, minutes] = time.split(':').map(Number);
+            return hours * 60 + minutes;
+        }
+
+        function formatTime(minutes) {
+            const hours = Math.floor(minutes / 60);
+            const mins = minutes % 60;
+            return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
+        }
+
+        // AI Insights
+        function generateInsights() {
+            const insights = [];
+            const pendingTasks = state.tasks.filter(t => t.status !== 'completed');
+            
+            const urgentTasks = pendingTasks.filter(t => {
+                if (!t.deadline) return false;
+                const daysLeft = (new Date(t.deadline) - new Date()) / (24 * 60 * 60 * 1000);
+                return daysLeft <= 2;
+            });
+
+            if (urgentTasks.length > 0) {
+                insights.push(`⚠️ You have ${urgentTasks.length} urgent task${urgentTasks.length > 1 ? 's' : ''} due soon. Focus on these first!`);
+            }
+
+            const hardTasks = pendingTasks.filter(t => t.difficulty === 'hard');
+            if (hardTasks.length > 0) {
+                insights.push(`💪 Schedule ${hardTasks.length} difficult task${hardTasks.length > 1 ? 's' : ''} during your peak focus hours for best results.`);
+            }
+
+            if (state.stats.currentStreak >= 3) {
+                insights.push(`🔥 Amazing! You're on a ${state.stats.currentStreak}-day streak. Keep the momentum going!`);
+            }
+
+            if (insights.length === 0) {
+                insights.push(`✨ Great job! Your schedule looks balanced. Stay focused and take regular breaks.`);
+            }
+
+            return insights;
+        }
+
+        function getMotivationalMessage() {
+            const messages = [
+                "🌟 Every small step forward is progress. You've got this!",
+                "💡 Focus on one task at a time. Quality over quantity.",
+                "🚀 Your future self will thank you for the work you do today.",
+                "🎯 Consistency beats perfection. Keep showing up!",
+                "⚡ Break time is productive time. Don't skip your breaks!",
+                "🌈 Difficult tasks become easier when you break them down.",
+                "🏆 You're building great habits. Stay committed!",
+                "🔥 Peak performance comes from peak preparation.",
+                "💪 Challenge yourself, but remember to rest and recharge.",
+                "✨ Progress, not perfection. You're doing amazing!"
+            ];
+            return messages[Math.floor(Math.random() * messages.length)];
+        }
+
+        // UI Components
+        function renderNavigation() {
+            const views = [
+                { id: 'dashboard', label: 'Dashboard', icon: '📊' },
+                { id: 'tasks', label: 'Tasks', icon: '✓' },
+                { id: 'schedule', label: 'Schedule', icon: '📅' },
+                { id: 'insights', label: 'AI Insights', icon: '💡' },
+                { id: 'settings', label: 'Settings', icon: '⚙️' }
+            ];
+
+            return `
+                <nav class="bg-white border-b sticky top-0 z-40">
+                    <div class="max-w-7xl mx-auto px-4">
+                        <div class="flex items-center justify-between h-16">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center">
+                                    <span class="text-white font-bold text-xl">F</span>
+                                </div>
+                                <h1 class="text-xl font-bold">FocusFlow AI</h1>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                ${views.map(view => `
+                                    <button onclick="state.currentView='${view.id}'; render();" 
+                                        class="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors ${
+                                            state.currentView === view.id 
+                                                ? 'bg-blue-100 text-blue-700' 
+                                                : 'text-gray-600 hover:bg-gray-100'
+                                        }">
+                                        <span>${view.icon}</span>
+                                        <span class="hidden md:inline">${view.label}</span>
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            `;
+        }
+
+        function renderDashboard() {
+            const pendingTasks = state.tasks.filter(t => t.status !== 'completed');
+            const completedTasks = state.tasks.filter(t => t.status === 'completed');
+            const totalEstimatedMinutes = pendingTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+            const completionRate = state.tasks.length > 0 ? Math.round((completedTasks.length / state.tasks.length) * 100) : 0;
+
+            return `
+                <div class="space-y-6">
+                    <h2 class="text-2xl font-bold">Dashboard</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white p-6 rounded-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-3xl">⏰</span>
+                                <span class="text-3xl font-bold">${pendingTasks.length}</span>
+                            </div>
+                            <div class="text-blue-100">Pending Tasks</div>
+                            <div class="text-sm text-blue-200 mt-1">~${Math.round(totalEstimatedMinutes / 60)}h remaining</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-green-500 to-green-600 text-white p-6 rounded-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-3xl">✓</span>
+                                <span class="text-3xl font-bold">${completedTasks.length}</span>
+                            </div>
+                            <div class="text-green-100">Completed Tasks</div>
+                            <div class="text-sm text-green-200 mt-1">${completionRate}% completion rate</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white p-6 rounded-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-3xl">📈</span>
+                                <span class="text-3xl font-bold">${state.stats.totalTasksCompleted}</span>
+                            </div>
+                            <div class="text-purple-100">Total Completed</div>
+                            <div class="text-sm text-purple-200 mt-1">All time</div>
+                        </div>
+                        <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white p-6 rounded-lg">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-3xl">🔥</span>
+                                <span class="text-3xl font-bold">${state.stats.currentStreak}</span>
+                            </div>
+                            <div class="text-orange-100">Current Streak</div>
+                            <div class="text-sm text-orange-200 mt-1">Days in a row</div>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-lg border p-6">
+                        <h3 class="font-bold text-lg mb-3">Quick Stats</h3>
+                        <div class="space-y-3">
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-600">Work Tasks</span>
+                                <span class="font-semibold">${state.tasks.filter(t => t.type === 'work').length}</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-600">Study Tasks</span>
+                                <span class="font-semibold">${state.tasks.filter(t => t.type === 'study').length}</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-600">Project Tasks</span>
+                                <span class="font-semibold">${state.tasks.filter(t => t.type === 'project').length}</span>
+                            </div>
+                            <div class="flex justify-between items-center pt-3 border-t">
+                                <span class="text-gray-600">High Priority</span>
+                                <span class="font-semibold text-red-600">${state.tasks.filter(t => t.priority === 'urgent' || t.priority === 'high').length}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTaskList() {
+            const pendingTasks = state.tasks.filter(t => t.status !== 'completed');
+            const completedTasks = state.tasks.filter(t => t.status === 'completed');
+
+            const getPriorityColor = (priority) => {
+                const colors = {
+                    urgent: 'text-red-600 bg-red-50',
+                    high: 'text-orange-600 bg-orange-50',
+                    medium: 'text-yellow-600 bg-yellow-50',
+                    low: 'text-green-600 bg-green-50'
+                };
+                return colors[priority] || colors.medium;
+            };
+
+            const getDeadlineStatus = (deadline) => {
+                if (!deadline) return null;
+                const days = Math.floor((new Date(deadline) - new Date()) / (24 * 60 * 60 * 1000));
+                if (days < 0) return { text: 'Overdue', color: 'text-red-600' };
+                if (days === 0) return { text: 'Today', color: 'text-orange-600' };
+                if (days === 1) return { text: 'Tomorrow', color: 'text-yellow-600' };
+                return { text: `${days} days`, color: 'text-gray-600' };
+            };
+
+            const renderTask = (task) => {
+                const deadlineStatus = getDeadlineStatus(task.deadline);
+                return `
+                    <div class="bg-white p-4 rounded-lg border hover:shadow-md transition-shadow">
+                        <div class="flex items-start gap-3">
+                            <button onclick="completeTask('${task.id}')" class="mt-1 text-gray-400 hover:text-green-600">
+                                ${task.status === 'completed' ? '✓' : '○'}
+                            </button>
+                            <div class="flex-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3 class="font-semibold ${task.status === 'completed' ? 'line-through text-gray-400' : ''}">${task.title}</h3>
+                                    <button onclick="deleteTask('${task.id}')" class="text-gray-400 hover:text-red-600">🗑️</button>
+                                </div>
+                                ${task.description ? `<p class="text-sm text-gray-600 mt-1">${task.description}</p>` : ''}
+                                <div class="flex flex-wrap gap-2 mt-2">
+                                    <span class="text-xs px-2 py-1 rounded ${getPriorityColor(task.priority)}">${task.priority}</span>
+                                    <span class="text-xs px-2 py-1 rounded bg-gray-100 text-gray-700">${task.type}</span>
+                                    <span class="text-xs px-2 py-1 rounded bg-purple-50 text-purple-700">${task.difficulty}</span>
+                                    <span class="text-xs px-2 py-1 rounded bg-blue-50 text-blue-700">⏱️ ${task.estimatedMinutes} min</span>
+                                    ${deadlineStatus ? `<span class="text-xs px-2 py-1 rounded bg-gray-50 ${deadlineStatus.color}">⚠️ ${deadlineStatus.text}</span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            };
+
+            return `
+                <div class="space-y-6">
+                    ${pendingTasks.length > 0 ? `
+                        <div>
+                            <h2 class="text-xl font-bold mb-3">Pending Tasks (${pendingTasks.length})</h2>
+                            <div class="space-y-2">${pendingTasks.map(renderTask).join('')}</div>
+                        </div>
+                    ` : ''}
+                    ${completedTasks.length > 0 ? `
+                        <div>
+                            <h2 class="text-xl font-bold mb-3">Completed Tasks (${completedTasks.length})</h2>
+                            <div class="space-y-2">${completedTasks.map(renderTask).join('')}</div>
+                        </div>
+                    ` : ''}
+                    ${state.tasks.length === 0 ? `
+                        <div class="text-center py-12 text-gray-500">
+                            <p>No tasks yet. Click the + button to add your first task!</p>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        function renderSchedule() {
+            return `
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-2xl font-bold">Schedule</h2>
+                        <div class="flex gap-2">
+                            <select id="viewDays" class="px-3 py-2 border rounded-lg">
+                                <option value="1">Today</option>
+                                <option value="7" selected>This Week</option>
+                                <option value="30">This Month</option>
+                            </select>
+                            <button onclick="generateSchedule(parseInt(document.getElementById('viewDays').value))" 
+                                class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+                                ⚡ Generate Schedule
+                            </button>
+                        </div>
+                    </div>
+                    ${state.schedules.length === 0 ? `
+                        <div class="text-center py-12 bg-gray-50 rounded-lg">
+                            <div class="text-6xl mb-3">📅</div>
+                            <p class="text-gray-600">No schedule generated yet.</p>
+                            <p class="text-sm text-gray-500 mt-1">Add tasks and click "Generate Schedule" to create your plan.</p>
+                        </div>
+                    ` : `
+                        <div class="space-y-6">
+                            ${state.schedules.map((schedule, idx) => `
+                                <div class="bg-white rounded-lg border p-4">
+                                    <div class="flex items-center justify-between mb-4">
+                                        <h3 class="font-bold text-lg">📅 ${new Date(schedule.date).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h3>
+                                        <div class="text-sm text-gray-600">${schedule.totalMinutes} minutes scheduled</div>
+                                    </div>
+                                    <div class="space-y-2">
+                                        ${schedule.scheduledTasks.length === 0 ? `
+                                            <p class="text-center text-gray-500 py-4">No tasks scheduled for this day</p>
+                                        ` : schedule.scheduledTasks.map(st => `
+                                            <div class="flex items-center gap-3 p-3 ${st.isBreak ? 'bg-green-50 border-l-4 border-green-400' : 'bg-blue-50 border-l-4 border-blue-400'} rounded">
+                                                <span class="text-xl">${st.isBreak ? '☕' : '📝'}</span>
+                                                <div class="flex-1">
+                                                    <div class="font-medium ${st.isBreak ? 'text-green-800' : ''}">${st.taskTitle}</div>
+                                                    ${!st.isBreak && st.taskType ? `<div class="text-xs text-gray-600 mt-1">${st.taskType} • ${st.taskPriority} priority</div>` : ''}
+                                                </div>
+                                                <div class="text-sm ${st.isBreak ? 'text-green-700' : 'text-blue-700'} font-medium">⏰ ${st.startTime} - ${st.endTime}</div>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function renderInsights() {
+            const insights = generateInsights();
+            const motivationalMsg = getMotivationalMessage();
+
+            return `
+                <div class="space-y-4">
+                    <h2 class="text-2xl font-bold">AI Insights</h2>
+                    <div class="bg-gradient-to-r from-purple-500 to-pink-500 text-white p-6 rounded-lg">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="text-2xl">🎯</span>
+                            <h3 class="font-bold text-lg">Daily Motivation</h3>
+                        </div>
+                        <p class="text-lg">${motivationalMsg}</p>
+                    </div>
+                    <div class="bg-white rounded-lg border p-6">
+                        <div class="flex items-center gap-2 mb-4">
+                            <span class="text-2xl">💡</span>
+                            <h3 class="font-bold text-lg">Smart Insights</h3>
+                        </div>
+                        <div class="space-y-3">
+                            ${insights.map(insight => `
+                                <div class="flex items-start gap-3 p-3 bg-blue-50 rounded">
+                                    <div class="text-blue-600 mt-0.5">•</div>
+                                    <p class="flex-1 text-gray-700">${insight}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderSettings() {
+            const prefs = state.preferences;
+            return `
+                <div class="space-y-6">
+                    <h2 class="text-2xl font-bold">⚙️ Settings</h2>
+                    <div class="bg-white rounded-lg border p-6 space-y-6">
+                        <div>
+                            <h3 class="font-bold text-lg mb-4">Daily Availability</h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium mb-1">
+                                        Available Minutes Per Day: <span id="dailyMinutesDisplay">${prefs.dailyAvailableMinutes}</span> min 
+                                        (<span id="dailyHoursDisplay">${(prefs.dailyAvailableMinutes / 60).toFixed(1)}</span> hours)
+                                    </label>
+                                    <input type="range" id="dailyMinutes" min="60" max="720" step="30" value="${prefs.dailyAvailableMinutes}" 
+                                        oninput="document.getElementById('dailyMinutesDisplay').textContent=this.value; document.getElementById('dailyHoursDisplay').textContent=(this.value/60).toFixed(1);"
+                                        class="w-full">
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium mb-1">Working Hours Start</label>
+                                        <input type="time" id="workStart" value="${prefs.workingHours.start}" class="w-full px-3 py-2 border rounded-lg">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium mb-1">Working Hours End</label>
+                                        <input type="time" id="workEnd" value="${prefs.workingHours.end}" class="w-full px-3 py-2 border rounded-lg">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-lg mb-4">Peak Focus Hours</h3>
+                            <p class="text-sm text-gray-600 mb-3">Schedule difficult tasks during these hours for maximum productivity</p>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium mb-1">Peak Start</label>
+                                    <input type="time" id="peakStart" value="${prefs.peakFocusHours[0].start}" class="w-full px-3 py-2 border rounded-lg">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium mb-1">Peak End</label>
+                                    <input type="time" id="peakEnd" value="${prefs.peakFocusHours[0].end}" class="w-full px-3 py-2 border rounded-lg">
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-lg mb-4">Focus Sessions (Pomodoro)</h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium mb-1">
+                                        Focus Session Length: <span id="pomodoroDisplay">${prefs.pomodoroLength}</span> minutes
+                                    </label>
+                                    <input type="range" id="pomodoroLength" min="15" max="60" step="5" value="${prefs.pomodoroLength}"
+                                        oninput="document.getElementById('pomodoroDisplay').textContent=this.value;"
+                                        class="w-full">
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium mb-1">
+                                            Short Break: <span id="shortBreakDisplay">${prefs.shortBreakLength}</span> min
+                                        </label>
+                                        <input type="range" id="shortBreak" min="3" max="10" value="${prefs.shortBreakLength}"
+                                            oninput="document.getElementById('shortBreakDisplay').textContent=this.value;"
+                                            class="w-full">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium mb-1">
+                                            Long Break: <span id="longBreakDisplay">${prefs.longBreakLength}</span> min
+                                        </label>
+                                        <input type="range" id="longBreak" min="10" max="30" step="5" value="${prefs.longBreakLength}"
+                                            oninput="document.getElementById('longBreakDisplay').textContent=this.value;"
+                                            class="w-full">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="saveSettings()" class="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700">
+                            💾 Save Settings
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveSettings() {
+            state.preferences = {
+                dailyAvailableMinutes: parseInt(document.getElementById('dailyMinutes').value),
+                workingHours: {
+                    start: document.getElementById('workStart').value,
+                    end: document.getElementById('workEnd').value
+                },
+                peakFocusHours: [{
+                    start: document.getElementById('peakStart').value,
+                    end: document.getElementById('peakEnd').value
+                }],
+                pomodoroLength: parseInt(document.getElementById('pomodoroLength').value),
+                shortBreakLength: parseInt(document.getElementById('shortBreak').value),
+                longBreakLength: parseInt(document.getElementById('longBreak').value)
+            };
+            saveState();
+            alert('Settings saved successfully!');
+        }
+
+        function showTaskForm() {
+            const modal = document.createElement('div');
+            modal.className = 'modal-overlay';
+            modal.innerHTML = `
+                <div class="bg-white rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto mx-4">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-2xl font-bold">Add New Task</h2>
+                        <button onclick="this.closest('.modal-overlay').remove()" class="text-gray-500 hover:text-gray-700 text-2xl">×</button>
+                    </div>
+                    <form onsubmit="handleTaskSubmit(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Task Title *</label>
+                            <input type="text" id="taskTitle" required class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Type</label>
+                                <select id="taskType" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="work">Work</option>
+                                    <option value="study">Study</option>
+                                    <option value="project">Project</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Estimated Time (minutes)</label>
+                                <input type="number" id="taskMinutes" value="60" min="15" step="15" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Description</label>
+                            <textarea id="taskDescription" rows="3" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Deadline (optional)</label>
+                            <input type="datetime-local" id="taskDeadline" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Priority</label>
+                                <select id="taskPriority" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="low">Low</option>
+                                    <option value="medium" selected>Medium</option>
+                                    <option value="high">High</option>
+                                    <option value="urgent">Urgent</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium mb-1">Difficulty</label>
+                                <select id="taskDifficulty" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                                    <option value="easy">Easy</option>
+                                    <option value="medium" selected>Medium</option>
+                                    <option value="hard">Hard</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 pt-4">
+                            <button type="submit" class="flex-1 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700">
+                                ➕ Add Task
+                            </button>
+                            <button type="button" onclick="this.closest('.modal-overlay').remove()" class="px-6 py-2 border rounded-lg hover:bg-gray-50">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        function handleTaskSubmit(event) {
+            event.preventDefault();
+            const task = {
+                title: document.getElementById('taskTitle').value,
+                type: document.getElementById('taskType').value,
+                description: document.getElementById('taskDescription').value,
+                deadline: document.getElementById('taskDeadline').value || null,
+                estimatedMinutes: parseInt(document.getElementById('taskMinutes').value),
+                priority: document.getElementById('taskPriority').value,
+                difficulty: document.getElementById('taskDifficulty').value
+            };
+            addTask(task);
+            document.querySelector('.modal-overlay').remove();
+        }
+
+        function render() {
+            const content = {
+                dashboard: renderDashboard,
+                tasks: renderTaskList,
+                schedule: renderSchedule,
+                insights: renderInsights,
+                settings: renderSettings
+            };
+
+            document.getElementById('app').innerHTML = `
+                ${renderNavigation()}
+                <main class="max-w-7xl mx-auto px-4 py-8">
+                    ${content[state.currentView]()}
+                </main>
+                <button onclick="showTaskForm()" class="fixed bottom-6 right-6 bg-blue-600 text-white p-4 rounded-full shadow-lg hover:bg-blue-700 transition-colors text-2xl">
+                    +
+                </button>
+            `;
+        }
+
+        // Initialize app
+        render();
+    </script>
+</body>
+</html>
